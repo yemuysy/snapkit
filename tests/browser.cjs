@@ -96,6 +96,11 @@ const setup = () => {
             [36, 'Route planner'],
             [40, '<img src=x>'],
           ];
+        if (n === 'capture' && mock.stall)
+          await new Promise((resolve) => {
+            mock.resume = resolve;
+          });
+        if (n === 'pin_ticket') return 1;
         if (n === 'capture' || n === 'pin_data') return make();
         if (n === 'output') {
           const blob = new Blob([obj], { type: 'image/png' });
@@ -212,9 +217,14 @@ async function smoke(launch, lang, width, height, dark) {
     for (let i = 0; i < 4; i++)
       assert.equal(await p.locator('#bind' + i).textContent(), 'Ctrl+' + (i + 1));
     await p.keyboard.press('Escape');
+    await p.evaluate(() => (mock.stall = true));
     await p.keyboard.press('Control+1');
-    await p.waitForFunction(() => !!source && !busy);
+    await p.waitForFunction(() => !!mock.resume);
     await p.keyboard.press('Control+2');
+    await p.evaluate(() => {
+      mock.stall = false;
+      mock.resume();
+    });
     await p.waitForFunction(() => !busy && mock.calls.some(([n, a]) => n === 'output' && a === 'pin'));
     await send('save');
     await p.keyboard.press('Control+3');
@@ -223,6 +233,20 @@ async function smoke(launch, lang, width, height, dark) {
     await p.keyboard.press('Control+4');
     await p.waitForFunction(() => !busy && mock.calls.filter(([n, a]) => a === 'pin').length === 2);
     assert.ok(await p.evaluate(() => mock.calls.some(([n, a]) => n === 'capture' && a === 'screen')));
+    await send('save');
+    await click('reset');
+    await p.evaluate(() => {
+      afterMode = 'save';
+      mock.fail = 'output';
+    });
+    await p.keyboard.press('Control+4');
+    await p.waitForFunction(() => !busy && !pendingCapture && dirty);
+    assert.ok(await p.locator('#status.error').isVisible());
+    assert.equal(await p.evaluate(() => mock.calls.filter(([, a]) => a === 'pin').length), 2);
+    await p.evaluate(() => {
+      afterMode = 'manual';
+      mock.fail = '';
+    });
     await send('save');
     await click('reset');
     await p.evaluate(() => {

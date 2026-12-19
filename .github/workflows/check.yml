@@ -30,6 +30,7 @@ jobs:
       - run: cargo test --locked --workspace --release --lib
       - run: cargo test --locked --release --bin SnapKit
       - run: cargo build --locked --release --bin SnapKit
+      - run: node scripts/notices.cjs x86_64-pc-windows-msvc
       - shell: pwsh
         run: |
           $v = 'v' + (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
@@ -38,6 +39,7 @@ jobs:
           Copy-Item -Path target/release/SnapKit.exe, README.md, README.zh-CN.md, LICENSE, THIRD-PARTY.txt -Destination package/SnapKit
           if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll package/SnapKit }
           Copy-Item -Recurse docs package/SnapKit
+          Copy-Item target/THIRD-PARTY.txt package/SnapKit/DEPENDENCIES.txt
           $zip = "SnapKit-$v-windows-x64.zip"
           Compress-Archive -Path package/SnapKit -DestinationPath "release/$zip"
           $hash = (Get-FileHash "release/$zip").Hash.ToLowerInvariant()

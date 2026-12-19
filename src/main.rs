@@ -22,6 +22,8 @@ struct Session {
     busy: AtomicBool,
     choices: Mutex<Vec<isize>>,
     pin: Mutex<Option<Vec<u8>>>,
+    serial: std::sync::atomic::AtomicU32,
+    pending: Mutex<Option<(u32, std::sync::mpsc::Sender<bool>)>>,
     tray: Mutex<tray::Tray>,
     hotkey: Mutex<Option<hotkey::Binding>>,
 }
@@ -160,13 +162,19 @@ async fn capture(w: WebviewWindow, mode: String, target: isize) -> Outcome<Respo
     }
     state.choices.lock().map_err(|_| "busy")?.clear();
     // Keep a previous pin out of all new captures, including full-screen pins.
-    let pin = w
-        .app_handle()
-        .get_webview_window("pin")
-        .filter(|p| p.is_visible().unwrap_or(false));
-    w.hide().map_err(|_| "captureFailed")?;
+    let minimized = w.is_minimized().map_err(|_| "captureFailed")?;
+    let pin = match w.app_handle().get_webview_window("pin") {
+        Some(p) if p.is_visible().map_err(|_| "captureFailed")? => Some(p),
+        _ => None,
+    };
     if let Some(p) = &pin {
-        let _ = p.hide();
+        p.hide().map_err(|_| "captureFailed")?;
+    }
+    if w.hide().is_err() {
+        if let Some(p) = pin {
+            let _ = p.show();
+        }
+        return Err("captureFailed");
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(Duration::from_millis(90));
@@ -190,8 +198,14 @@ async fn capture(w: WebviewWindow, mode: String, target: isize) -> Outcome<Respo
         let _ = p.show();
     }
     let _ = w.show();
-    let _ = w.unminimize();
-    let _ = w.set_focus();
+    if matches!(&result, Ok(Err("cancelled"))) {
+        if minimized {
+            let _ = w.minimize();
+        }
+    } else {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
     result.map_err(|_| "captureFailed")?.map(Response::new)
 }
 fn bytes(req: &Request<'_>) -> Outcome<Vec<u8>> {
@@ -239,7 +253,12 @@ async fn output(w: WebviewWindow, request: Request<'_>) -> Outcome<String> {
             }
             "ocr" => return recognize(&data, &language),
             "pin" => {
-                attach_pin(&app, data)?;
+                if let Err(e) = attach_pin(&app, data) {
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = reveal(main);
+                    }
+                    return Err(e);
+                }
                 if let Some(main) = app.get_webview_window("main") {
                     if main.is_visible().unwrap_or(false) {
                         let _ = main.minimize();
@@ -253,8 +272,55 @@ async fn output(w: WebviewWindow, request: Request<'_>) -> Outcome<String> {
     .await
     .map_err(|_| "busy")?
 }
+// The editor must remain available until the pin WebView has actually decoded the PNG.
 fn attach_pin(app: &AppHandle, data: Vec<u8>) -> Outcome<()> {
     let (width, height) = size(&data)?;
+    let state = app.state::<Session>();
+    let ticket = state.serial.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = std::sync::mpsc::channel();
+    *state.pending.lock().map_err(|_| "pinFailed")? = Some((ticket, tx));
+    let result = offer_pin(app, data, width, height).and_then(|()| {
+        if rx.recv_timeout(Duration::from_secs(8)) == Ok(true) {
+            Ok(())
+        } else {
+            Err("pinFailed")
+        }
+    });
+    state.pending.lock().map_err(|_| "pinFailed")?.take();
+    state.pin.lock().map_err(|_| "pinFailed")?.take();
+    result
+}
+#[tauri::command]
+fn pin_ticket(w: WebviewWindow) -> Outcome<u32> {
+    if w.label() != "pin" {
+        return Err("pinFailed");
+    }
+    w.state::<Session>()
+        .pending
+        .lock()
+        .map_err(|_| "pinFailed")?
+        .as_ref()
+        .map(|p| p.0)
+        .ok_or("pinFailed")
+}
+#[tauri::command]
+fn pin_ready(w: WebviewWindow, ticket: u32, ok: bool) -> Outcome<()> {
+    if w.label() != "pin" {
+        return Err("pinFailed");
+    }
+    let state = w.state::<Session>();
+    let mut pending = state.pending.lock().map_err(|_| "pinFailed")?;
+    if pending.as_ref().is_none_or(|p| p.0 != ticket) {
+        return Err("pinFailed");
+    }
+    pending
+        .take()
+        .ok_or("pinFailed")?
+        .1
+        .send(ok)
+        .map_err(|_| "pinFailed")
+}
+fn offer_pin(app: &AppHandle, data: Vec<u8>, width: u32, height: u32) -> Outcome<()> {
     let state = app.state::<Session>();
     let scale = (650.0 / width as f64).min(480.0 / height as f64).min(1.0);
     let dims = tauri::LogicalSize::new(
@@ -348,6 +414,9 @@ fn main() {
             }
             tauri::WindowEvent::Destroyed if w.label() == "main" => w.app_handle().exit(0),
             tauri::WindowEvent::Destroyed if w.label() == "pin" => {
+                if let Ok(mut ack) = w.state::<Session>().pending.lock() {
+                    ack.take();
+                }
                 if let Ok(mut buf) = w.state::<Session>().pin.lock() {
                     buf.take();
                 }
@@ -366,6 +435,8 @@ fn main() {
             reveal,
             capture,
             output,
+            pin_ticket,
+            pin_ready,
             pin_data,
             pin_control
         ])

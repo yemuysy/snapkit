@@ -420,19 +420,29 @@ window.addEventListener('paste', (e) => {
     });
   } else status('noPermission');
 });
-async function shoot(mode, target = 0) {
-  const ok = await task(async () => {
-    if ((dirty || resultChanged) && !document.hasFocus()) await invoke('reveal');
-    if (!(await discardOK())) {
-      help();
-      return;
-    }
-    const data = await invoke('capture', { mode, target });
-    await loadBlob(new Blob([data], { type: 'image/png' }), true);
+let pendingCapture = null;
+async function shoot(mode, target = 0, pin = false) {
+  if (pendingCapture || busy || draft || dialogOpen()) return false;
+  const intent = { pin };
+  pendingCapture = intent;
+  try {
+    const ok = await task(async () => {
+      if ((dirty || resultChanged) && !document.hasFocus()) await invoke('reveal');
+      if (!(await discardOK())) {
+        help();
+        return;
+      }
+      const data = await invoke('capture', { mode, target });
+      await loadBlob(new Blob([data], { type: 'image/png' }), true);
+      return true;
+    });
+    if (!ok) return false;
+    if (afterMode !== 'manual' && !(await send(afterMode))) return false;
+    if (intent.pin) return await send('pin');
     return true;
-  });
-  if (ok && afterMode !== 'manual') await send(afterMode);
-  return ok;
+  } finally {
+    pendingCapture = null;
+  }
 }
 $('region').onclick = $('call').onclick = () => shoot('region');
 $('screen').onclick = () => shoot('screen');
@@ -520,6 +530,7 @@ async function send(op) {
           dirtyState(false);
           status('stashed');
         } else status(op === 'copy' ? 'copied' : 'pinned');
+        return true;
       }
     } catch (e) {
       if (op === 'ocr' && token === ocrRun) {

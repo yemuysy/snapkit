@@ -289,22 +289,23 @@ async function runCommand(index, target = 0) {
     if (recording !== -1) reportPrefs('hotkeyFailed');
     return;
   }
+  // Never apply a queued pin to a cancelled capture or to the previous canvas.
+  if (pendingCapture) {
+    if (index === 1) pendingCapture.pin = true;
+    return;
+  }
   if (busy || draft) return;
   if (index === 1) {
     if (source) await send('pin');
-    else if (await shoot('region')) await send('pin');
+    else await shoot('region', 0, true);
     return;
   }
-  if (index === 2 && (!target || document.hasFocus())) {
+  if (index === 2 && !target) {
+    if (!document.hasFocus()) await invoke('reveal').catch(warn);
     $('window').click();
     return;
   }
-  const ok = await shoot(['region', null, 'active', 'screen'][index], target);
-  if (ok && index === 3) {
-    const failure = $('status').classList.contains('error') ? notice : null;
-    await send('pin');
-    if (failure) status(failure, true);
-  }
+  await shoot(['region', null, 'active', 'screen'][index], target, index === 3);
 }
 api.event.listen('hot-trigger', ({ payload: [i, target] }) => {
   if (bound[i]) runCommand(i, target);

@@ -142,7 +142,10 @@ mod platform {
                             .position(|v| v.is_some_and(|(id, _)| id == msg.wParam as i32))
                         {
                             let target = if i == 2 {
-                                GetForegroundWindow() as isize
+                                let hwnd=GetForegroundWindow();
+                                let mut pid=0;
+                                windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd,&mut pid);
+                                if pid==0||pid==std::process::id(){0}else{hwnd as isize}
                             } else {
                                 0
                             };

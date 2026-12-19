@@ -8,17 +8,29 @@ let last,
   seq = 0;
 async function show() {
   const turn = ++seq;
+  let ticket, url;
   try {
+    ticket = await core.invoke('pin_ticket');
     const buf = await core.invoke('pin_data');
     if (seq !== turn) return;
-    const url = URL.createObjectURL(new Blob([buf], { type: 'image/png' })),
-      img = document.getElementById('shot');
+    url = URL.createObjectURL(new Blob([buf], { type: 'image/png' }));
+    const preview = new Image();
+    preview.src = url;
+    await preview.decode();
+    if (seq !== turn) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    await core.invoke('pin_ready', { ticket, ok: true });
+    const img = document.getElementById('shot');
     img.src = url;
     img.alt = t('pinTitle');
     document.getElementById('err').textContent = '';
     if (last) URL.revokeObjectURL(last);
     last = url;
   } catch {
+    if (url) URL.revokeObjectURL(url);
+    if (ticket !== undefined) await core.invoke('pin_ready', { ticket, ok: false }).catch(() => {});
     if (seq === turn) fail();
   }
 }

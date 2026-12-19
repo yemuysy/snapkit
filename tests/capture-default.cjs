@@ -6,4 +6,6 @@ const prefs = fs.readFileSync('ui/preferences.js', 'utf8');
 assert.match(prefs, /let afterMode = 'manual'/);
 assert.match(app, /A new capture is the next canvas/);
 assert.doesNotMatch(app, /if \(!quiet && !\(await discardOK\(\)\)/);
-console.log('Capture replacement default contract OK');
+assert.match(app, /Quick captures stay on the current canvas only/);
+assert.doesNotMatch(app, /if \(quiet && !\(await send\('stash'\)\)\)/);
+console.log('Capture replacement and no-implicit-stash contract OK');

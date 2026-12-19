@@ -226,6 +226,13 @@ async function smoke(launch, lang, width, height, dark) {
       mock.resume();
     });
     await p.waitForFunction(() => !busy && mock.calls.some(([n, a]) => n === 'output' && a === 'pin'));
+    // Global captures are unsaved canvas replacements. They must not create
+    // an implicit temporary file or consume the session shelf budget.
+    assert.equal(
+      await p.evaluate(() => mock.calls.filter(([n, a]) => n === 'output' && a === 'stash').length),
+      0,
+    );
+    assert.equal(await p.evaluate(() => trayCount), 0);
     await send('save');
     await p.keyboard.press('Control+3');
     await p.waitForSelector('#picker[open]');
@@ -233,6 +240,10 @@ async function smoke(launch, lang, width, height, dark) {
     await p.keyboard.press('Control+4');
     await p.waitForFunction(() => !busy && mock.calls.filter(([n, a]) => a === 'pin').length === 2);
     assert.ok(await p.evaluate(() => mock.calls.some(([n, a]) => n === 'capture' && a === 'screen')));
+    assert.equal(
+      await p.evaluate(() => mock.calls.filter(([n, a]) => n === 'output' && a === 'stash').length),
+      0,
+    );
     await send('save');
     await click('reset');
     await p.evaluate(() => {

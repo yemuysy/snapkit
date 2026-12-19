@@ -436,8 +436,10 @@ async function shoot(mode, target = 0, pin = false, quiet = false) {
       return true;
     });
     if (!ok) return false;
-    // Snipaste-style quick captures enter session history, not a file.
-    if (quiet && !(await send('stash'))) return false;
+    // Quick captures stay on the current canvas only. Like Snipaste, a new
+    // capture replaces the previous unsaved image without writing a file or
+    // adding an implicit temporary copy. Use Ctrl+T or the shelf action when
+    // a temporary copy is wanted.
     if (!quiet && afterMode !== 'manual' && !(await send(afterMode))) return false;
     if (intent.pin) return await send('pin');
     return true;

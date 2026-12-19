@@ -3,7 +3,7 @@
 #[path = "native/win.rs"]
 mod win;
 #[cfg(windows)]
-pub use win::{capture_desktop, capture_window, copy_rgba, select_region, windows};
+pub use win::{capture_desktop, capture_window, copy_rgba, flush, select_region, windows};
 
 #[derive(Debug)]
 pub struct Frame {
@@ -123,6 +123,10 @@ pub fn windows() -> Result<Vec<(isize, String)>, &'static str> {
 #[cfg(not(windows))]
 pub fn copy_rgba(_owner: isize, _frame: &Frame) -> Result<(), &'static str> {
     Err("clipboardFailed")
+}
+#[cfg(not(windows))]
+pub fn flush() -> Result<(), &'static str> {
+    Err("captureFailed")
 }
 
 #[cfg(test)]

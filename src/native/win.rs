@@ -9,7 +9,7 @@ use windows_sys::Win32::{
         GetLastError, GlobalFree, SetLastError, ERROR_SUCCESS, HGLOBAL, HWND, LPARAM, RECT,
     },
     Graphics::{
-        Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
+        Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
         Gdi::*,
     },
     System::{
@@ -178,6 +178,12 @@ pub fn windows() -> Result<Vec<(isize, String)>, &'static str> {
 pub fn capture_desktop() -> Result<Frame, &'static str> {
     let _dpi = Dpi::enter()?;
     capture(desktop()?)
+}
+
+/// Wait for the compositor to apply hide/show operations used by a quiet
+/// capture. This avoids a fixed sleep before every screenshot.
+pub fn flush() -> Result<(), &'static str> {
+    (unsafe { DwmFlush() } >= 0).then_some(()).ok_or(CAPTURE)
 }
 
 pub fn capture_window(hwnd: isize) -> Result<Frame, &'static str> {

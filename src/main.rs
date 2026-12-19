@@ -213,11 +213,17 @@ async fn capture(w: WebviewWindow, mode: String, target: isize, quiet: bool) -> 
         return Err("captureFailed");
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
-        std::thread::sleep(Duration::from_millis(90));
         let frame = match mode.as_str() {
-            "screen" => native::capture_desktop(),
-            "window" => native::capture_window(target),
+            "screen" => {
+                native::flush()?;
+                native::capture_desktop()
+            }
+            "window" => {
+                native::flush()?;
+                native::capture_window(target)
+            }
             "active" if hotkey::foreground() == target => {
+                native::flush()?;
                 let frame = native::capture_window(target)?;
                 if hotkey::foreground() != target {
                     return Err("windowGone");

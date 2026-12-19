@@ -25,6 +25,13 @@
       <div class="tail">
         <button id="shelf" data-icon="shelf" data-label="shelf" class="icon">
           <span id="count" hidden></span></button
+        ><button
+          id="latest"
+          data-label="latest"
+          data-icon="shelf"
+          class="icon"
+          disabled
+        ></button
         ><button id="open" data-label="open" data-icon="open" data-key="Ctrl+O" class="icon"></button
         ><button
           id="settings"
@@ -182,6 +189,22 @@
               <option value="en">English</option>
             </select></label
           >
+        </div>
+        <div id="runtimePrefs">
+          <h3 data-t="backgroundTitle"></h3>
+          <div class="group">
+            <label class="row">
+              <span data-t="background"></span>
+              <input id="background" type="checkbox" role="switch" aria-describedby="backgroundHint" />
+            </label>
+            <p id="backgroundHint" data-t="backgroundHint"></p>
+            <label class="row">
+              <span data-t="login"></span>
+              <input id="login" type="checkbox" role="switch" aria-describedby="loginHint loginNote" />
+            </label>
+            <p id="loginHint" data-t="loginHint"></p>
+            <p id="loginNote" role="status"></p>
+          </div>
         </div>
         <h3 data-t="location"></h3>
         <div class="group" id="places">

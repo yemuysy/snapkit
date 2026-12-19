@@ -618,8 +618,15 @@ dialog button {
   padding: 4px 0;
   gap: 5px;
 }
-#shelf {
+#shelf,
+#latest {
   position: relative;
+}
+#latest[disabled] {
+  opacity: 0.45;
+}
+#loginNote {
+  margin-top: 6px;
 }
 #count {
   position: absolute;

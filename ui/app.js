@@ -421,23 +421,27 @@ window.addEventListener('paste', (e) => {
   } else status('noPermission');
 });
 let pendingCapture = null;
-async function shoot(mode, target = 0, pin = false) {
+async function shoot(mode, target = 0, pin = false, quiet = false) {
   if (pendingCapture || busy || draft || dialogOpen()) return false;
-  const intent = { pin };
+  const intent = { pin, quiet };
   pendingCapture = intent;
   try {
     const ok = await task(async () => {
-      if ((dirty || resultChanged) && !document.hasFocus()) await invoke('reveal');
-      if (!(await discardOK())) {
+      // Global captures stay out of the editor and never ask about the
+      // previous canvas. The temporary history owns each successful shot.
+      if (!quiet && (dirty || resultChanged) && !document.hasFocus()) await invoke('reveal');
+      if (!quiet && !(await discardOK())) {
         help();
         return;
       }
-      const data = await invoke('capture', { mode, target });
+      const data = await invoke('capture', { mode, target, quiet });
       await loadBlob(new Blob([data], { type: 'image/png' }), true);
       return true;
     });
     if (!ok) return false;
-    if (afterMode !== 'manual' && !(await send(afterMode))) return false;
+    // Snipaste-style quick captures enter session history, not a file.
+    if (quiet && !(await send('stash'))) return false;
+    if (!quiet && afterMode !== 'manual' && !(await send(afterMode))) return false;
     if (intent.pin) return await send('pin');
     return true;
   } finally {

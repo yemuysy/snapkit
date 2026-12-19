@@ -20,7 +20,7 @@ function showKeys() {
     b.setAttribute('aria-label', t(label) + ' · ' + b.textContent);
     $('base' + i).hidden = currentKeys[i] === defaults[i];
     $('base' + i).setAttribute('aria-label', t('keyReset') + ' · ' + t(label));
-    b.disabled = c.disabled = $('base' + i).disabled = updating || !readyKeys;
+    b.disabled = c.disabled = $('base' + i).disabled = updating || !readyKeys || pausedShortcuts !== null;
   });
 }
 function validKey(key) {
@@ -112,10 +112,10 @@ hotNames.forEach((_, i) => {
     updateKey(i, combo, bound[i]);
   };
 });
-let afterMode = 'manual';
+let afterMode = 'stash';
 try {
   const choice = localStorage.getItem('snap.after');
-  if (['save', 'stash'].includes(choice)) afterMode = choice;
+  if (['manual', 'save', 'stash'].includes(choice)) afterMode = choice;
 } catch {}
 $('after').value = afterMode;
 $('after').onchange = () => {
@@ -164,11 +164,217 @@ $('settings').onclick = () => {
   $('prefs').scrollTop = 0;
   showKeys();
   folders();
+  syncRuntimePrefs();
 };
 $('prefs').onclose = () => {
   recording = -1;
   $('settings').focus();
 };
+
+let backgroundOn = false;
+let loginState = 'off';
+let runtimeBusy = false;
+let pausedShortcuts = null;
+let runtimeMessage = '';
+const windowsRuntime = navigator.userAgent.includes('Windows');
+const runtimeLanguage = () => document.documentElement.lang.startsWith('zh');
+function runtimeNote(key = '') {
+  runtimeMessage = key;
+  const note = $('loginNote');
+  if (!note) return;
+  note.textContent = key ? t(key) : '';
+  note.classList.toggle(
+    'error',
+    Boolean(
+      key &&
+        ['loginFailed', 'loginDisabled', 'loginConflict', 'loginNeedsBackground', 'trayFailed'].includes(
+          key,
+        ),
+    ),
+  );
+}
+function setRuntimeDisabled(disabled) {
+  runtimeBusy = disabled;
+  if ($('background')) $('background').disabled = disabled;
+  if ($('login')) $('login').disabled = disabled || loginState === 'disabled';
+}
+function setLoginUI(state) {
+  loginState = ['off', 'on', 'disabled', 'conflict'].includes(state) ? state : 'off';
+  const toggle = $('login');
+  if (!toggle) return;
+  toggle.checked = loginState === 'on';
+  toggle.disabled = runtimeBusy || loginState === 'disabled';
+  if (loginState === 'disabled') runtimeNote('loginDisabled');
+  else if (loginState === 'conflict') runtimeNote('loginConflict');
+  else if (!runtimeBusy) runtimeNote('');
+}
+async function readLoginState() {
+  if (!windowsRuntime || !api?.core?.invoke) return 'off';
+  try {
+    const state = await invoke('login_status');
+    setLoginUI(state);
+  } catch {
+    setLoginUI('off');
+    runtimeNote('loginFailed');
+  }
+  return loginState;
+}
+async function syncRuntimePrefs() {
+  if (!windowsRuntime || !$('runtimePrefs')) return;
+  $('background').checked = backgroundOn;
+  setRuntimeDisabled(false);
+  await readLoginState();
+}
+async function setBackground(enabled) {
+  if (runtimeBusy || !windowsRuntime) return;
+  setRuntimeDisabled(true);
+  runtimeNote('');
+  try {
+    if (!enabled) {
+      const state = await readLoginState();
+      if (state === 'on') {
+        $('background').checked = true;
+        runtimeNote('loginNeedsBackground');
+        return;
+      }
+    }
+    const previous = backgroundOn;
+    const result = await invoke('background', { enabled, zh: runtimeLanguage() });
+    if (typeof result !== 'boolean') throw 'trayFailed';
+    backgroundOn = result;
+    $('background').checked = backgroundOn;
+    try {
+      localStorage.setItem('snap.background', backgroundOn ? 'on' : 'off');
+    } catch {
+      await invoke('background', { enabled: previous, zh: runtimeLanguage() }).catch(() => {});
+      backgroundOn = previous;
+      $('background').checked = backgroundOn;
+      throw 'busyReset';
+    }
+  } catch (e) {
+    $('background').checked = backgroundOn;
+    runtimeNote(e === 'busyReset' ? 'busyReset' : 'trayFailed');
+  } finally {
+    setRuntimeDisabled(false);
+    if ($('login')) $('login').disabled = loginState === 'disabled';
+  }
+}
+async function setLogin(enabled) {
+  if (runtimeBusy || !windowsRuntime) return;
+  if (enabled && !backgroundOn) {
+    $('login').checked = false;
+    runtimeNote('loginNeedsBackground');
+    return;
+  }
+  setRuntimeDisabled(true);
+  runtimeNote('');
+  try {
+    const state = await invoke('set_login', { enabled });
+    if (!['off', 'on', 'disabled', 'conflict'].includes(state)) throw 'loginFailed';
+    setLoginUI(state);
+    if (enabled && state !== 'on') {
+      $('login').checked = false;
+      runtimeNote(
+        state === 'disabled' ? 'loginDisabled' : state === 'conflict' ? 'loginConflict' : 'loginFailed',
+      );
+    }
+  } catch {
+    setLoginUI(enabled ? 'off' : loginState);
+    $('login').checked = loginState === 'on';
+    runtimeNote('loginFailed');
+  } finally {
+    setRuntimeDisabled(false);
+    if ($('login')) $('login').disabled = loginState === 'disabled';
+  }
+}
+$('background').onchange = () => setBackground($('background').checked);
+$('login').onchange = () => setLogin($('login').checked);
+async function initBackground() {
+  if (!windowsRuntime || !$('runtimePrefs')) {
+    try {
+      await invoke('startup_ready', { success: false, zh: runtimeLanguage() });
+    } catch {}
+    return;
+  }
+  let wanted = false;
+  try {
+    wanted = localStorage.getItem('snap.background') === 'on';
+  } catch {}
+  try {
+    const result = await invoke('background', { enabled: wanted, zh: runtimeLanguage() });
+    backgroundOn = result === true;
+    if (backgroundOn !== wanted) {
+      try {
+        localStorage.setItem('snap.background', backgroundOn ? 'on' : 'off');
+      } catch {}
+    }
+  } catch {
+    backgroundOn = false;
+  }
+  $('background').checked = backgroundOn;
+  await readLoginState();
+  try {
+    await invoke('startup_ready', { success: backgroundOn, zh: runtimeLanguage() });
+  } catch {}
+}
+async function pauseShortcuts() {
+  if (pausedShortcuts || runtimeBusy) return;
+  setRuntimeDisabled(true);
+  runtimeNote('');
+  const active = currentKeys.map((key, i) => (bound[i] ? { i, key } : null)).filter(Boolean);
+  const released = [];
+  try {
+    for (const entry of active) {
+      await invoke('shortcut', { index: entry.i, key: '' });
+      released.push(entry);
+    }
+    pausedShortcuts = active;
+    for (const entry of active) bound[entry.i] = false;
+    showKeys();
+    await invoke('tray_paused', { paused: true });
+  } catch {
+    for (const entry of released)
+      await invoke('shortcut', { index: entry.i, key: entry.key }).catch(() => {});
+    for (const entry of active) bound[entry.i] = true;
+    pausedShortcuts = null;
+    runtimeNote('hotkeyFailed');
+  } finally {
+    setRuntimeDisabled(false);
+    showKeys();
+  }
+}
+async function resumeShortcuts() {
+  if (!pausedShortcuts || runtimeBusy) return;
+  setRuntimeDisabled(true);
+  runtimeNote('');
+  const active = pausedShortcuts;
+  const rebound = [];
+  try {
+    for (const entry of active) {
+      await invoke('shortcut', { index: entry.i, key: entry.key });
+      rebound.push(entry);
+    }
+    for (const entry of active) bound[entry.i] = true;
+    pausedShortcuts = null;
+    await invoke('tray_paused', { paused: false });
+  } catch {
+    for (const entry of rebound) await invoke('shortcut', { index: entry.i, key: '' }).catch(() => {});
+    for (const entry of active) bound[entry.i] = false;
+    pausedShortcuts = active;
+    runtimeNote('hotkeyFailed');
+  } finally {
+    setRuntimeDisabled(false);
+    showKeys();
+  }
+}
+api.event.listen('tray-command', ({ payload }) => {
+  if (payload === 'region') runCommand(0);
+  else if (payload === 'pin') runCommand(1);
+  else if (payload === 'quit') (typeof requestExit === 'function' ? requestExit() : exit());
+  else if (payload === 'settings') $('settings').click();
+  else if (payload === 'pause') pauseShortcuts();
+  else if (payload === 'resume') resumeShortcuts();
+});
 $('locale').onchange = () => {
   try {
     const next = $('locale').value;
@@ -178,6 +384,7 @@ $('locale').onchange = () => {
     refresh();
     help();
     showKeys();
+    runtimeNote(runtimeMessage);
     reportPrefs();
     if ($('opstatus').dataset.message) $('opstatus').textContent = t($('opstatus').dataset.message);
   } catch {
@@ -187,7 +394,8 @@ $('locale').onchange = () => {
 };
 const minis = new Map();
 let trayCount = 0,
-  inTray = false;
+  inTray = false,
+  latestId = null;
 function countCopies(count) {
   trayCount = count;
   $('count').textContent = count;
@@ -198,6 +406,8 @@ async function remember(id) {
   const all = await invoke('tray_list');
   countCopies(all.length);
   const live = new Set(all.map((row) => row[0]));
+  latestId = all.length ? Number(all[0][0]) : null;
+  $('latest').disabled = latestId === null;
   for (const key of minis.keys()) if (!live.has(key)) minis.delete(key);
   const tile = document.createElement('canvas');
   const k = Math.min(124 / canvas.width, 72 / canvas.height, 1);
@@ -230,6 +440,8 @@ async function listCopies() {
   list.replaceChildren();
   $('stash').disabled = !source;
   $('erase').disabled = !items.length;
+  latestId = items.length ? Number(items[0][0]) : null;
+  $('latest').disabled = latestId === null;
   if (!items.length) {
     list.textContent = t('noCopies');
     return;
@@ -263,6 +475,13 @@ $('shelf').onclick = async () => {
   }
 };
 $('shelfDone').onclick = () => $('shelfDialog').close();
+$('latest').onclick = () => {
+  if (latestId === null) {
+    status('quickEmpty', true);
+    return;
+  }
+  openCopy(latestId).catch(warn);
+};
 $('stash').onclick = () => {
   $('shelfDialog').close();
   send('stash');
@@ -272,6 +491,8 @@ $('erase').onclick = async () => {
   try {
     await invoke('tray_clear');
     countCopies(0);
+    latestId = null;
+    $('latest').disabled = true;
     minis.clear();
     if (inTray) {
       dirtyState(true);
@@ -297,15 +518,17 @@ async function runCommand(index, target = 0) {
   if (busy || draft) return;
   if (index === 1) {
     if (source) await send('pin');
-    else await shoot('region', 0, true);
+    else await shoot('region', 0, true, true);
     return;
   }
-  if (index === 2 && !target) {
-    if (!document.hasFocus()) await invoke('reveal').catch(warn);
-    $('window').click();
+  // Global shortcuts and tray commands never reveal the editor. Ctrl+3 uses
+  // the foreground window captured by the native hotkey thread, so it does
+  // not open the window picker or steal focus.
+  if (index === 2) {
+    await shoot('active', target, false, true);
     return;
   }
-  await shoot(['region', null, 'active', 'screen'][index], target, index === 3);
+  await shoot(['region', null, 'active', 'screen'][index], target, index === 3, true);
 }
 api.event.listen('hot-trigger', ({ payload: [i, target] }) => {
   if (bound[i]) runCommand(i, target);
@@ -334,3 +557,4 @@ window.addEventListener('keydown', (e) => {
   if (!bound[i]) runCommand(i);
 });
 restoreKeys();
+initBackground();

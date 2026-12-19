@@ -11,8 +11,10 @@ use tauri::{
     ipc::{InvokeBody, Request, Response},
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+mod background;
 mod folders;
 mod hotkey;
+mod login;
 mod tray;
 
 #[derive(Default)]
@@ -64,6 +66,39 @@ fn mark(w: WebviewWindow, dirty: bool) -> Outcome<()> {
     w.state::<Session>().dirty.store(dirty, Ordering::SeqCst);
     Ok(())
 }
+#[tauri::command(rename = "background")]
+fn background_config(w: WebviewWindow, enabled: bool, zh: bool) -> Outcome<bool> {
+    background::configure(&w, enabled, zh)
+}
+
+#[tauri::command]
+fn tray_paused(w: WebviewWindow, paused: bool) -> Outcome<()> {
+    background::set_paused(&w, paused)
+}
+
+#[tauri::command]
+fn login_status() -> Outcome<&'static str> {
+    login::status()
+}
+
+#[tauri::command]
+fn set_login(enabled: bool) -> Outcome<&'static str> {
+    login::set_login(enabled)
+}
+
+#[tauri::command]
+fn startup_ready(w: WebviewWindow, success: bool, _zh: bool) -> Outcome<()> {
+    if login::requested() {
+        if success {
+            w.hide().map_err(|_| "trayFailed")?;
+        } else {
+            w.show().map_err(|_| "trayFailed")?;
+            w.set_focus().map_err(|_| "trayFailed")?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn finish(w: WebviewWindow) -> Outcome<()> {
     editor(&w)?;
@@ -142,7 +177,7 @@ fn reveal(w: WebviewWindow) -> Outcome<()> {
         .map_err(|_| "captureFailed")
 }
 #[tauri::command]
-async fn capture(w: WebviewWindow, mode: String, target: isize) -> Outcome<Response> {
+async fn capture(w: WebviewWindow, mode: String, target: isize, quiet: bool) -> Outcome<Response> {
     editor(&w)?;
     let state = w.state::<Session>();
     let _permit = Permit::new(&state.busy)?;
@@ -163,6 +198,7 @@ async fn capture(w: WebviewWindow, mode: String, target: isize) -> Outcome<Respo
     state.choices.lock().map_err(|_| "busy")?.clear();
     // Keep a previous pin out of all new captures, including full-screen pins.
     let minimized = w.is_minimized().map_err(|_| "captureFailed")?;
+    let was_visible = w.is_visible().map_err(|_| "captureFailed")?;
     let pin = match w.app_handle().get_webview_window("pin") {
         Some(p) if p.is_visible().map_err(|_| "captureFailed")? => Some(p),
         _ => None,
@@ -197,14 +233,21 @@ async fn capture(w: WebviewWindow, mode: String, target: isize) -> Outcome<Respo
     if let Some(p) = pin {
         let _ = p.show();
     }
-    let _ = w.show();
-    if matches!(&result, Ok(Err("cancelled"))) {
-        if minimized {
-            let _ = w.minimize();
+    // Quick captures are deliberately silent. Showing the editor after the
+    // overlay closes causes the desktop to flash and steals the user's focus.
+    // Toolbar captures retain the old editor behavior.
+    if !quiet {
+        let _ = w.show();
+        if matches!(&result, Ok(Err("cancelled"))) {
+            if minimized {
+                let _ = w.minimize();
+            }
+        } else {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
         }
-    } else {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+    } else if was_visible {
+        let _ = w.hide();
     }
     result.map_err(|_| "captureFailed")?.map(Response::new)
 }
@@ -398,10 +441,30 @@ async fn pin_control(w: WebviewWindow, action: String) -> Outcome<()> {
     .map_err(|_| "pinFailed")
 }
 fn main() {
+    let instance = match background::first() {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return,
+        Err(_) => return,
+    };
     tauri::Builder::default()
         .manage(Session::default())
+        .manage(background::State::default())
+        .setup(move |app| {
+            instance
+                .listen(app.handle().clone())
+                .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })?;
+            Ok(())
+        })
         .on_window_event(|w, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if w.label() == "main" => {
+                if background::enabled(&w.app_handle()) {
+                    let s = w.state::<Session>();
+                    if !s.writing.load(Ordering::SeqCst) && !s.busy.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        let _ = w.hide();
+                        return;
+                    }
+                }
                 let s = w.state::<Session>();
                 if s.dirty.load(Ordering::SeqCst)
                     || s.writing.load(Ordering::SeqCst)
@@ -425,6 +488,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             mark,
+            background_config,
+            tray_paused,
+            login_status,
+            set_login,
+            startup_ready,
             finish,
             shortcut,
             locations,

@@ -66,7 +66,11 @@ mod registry {
     const RRF_RT_REG_SZ: u32 = 0x00000002;
     const RRF_RT_REG_BINARY: u32 = 0x00000008;
 
-    #[link(name = "Advapi32")]
+    // MSVC accepts the SDK spelling while MinGW's import library is lowercase.
+    // Keep the platform spelling explicit so both supported Windows toolchains
+    // produce the same current-user startup implementation.
+    #[cfg_attr(target_env = "msvc", link(name = "Advapi32"))]
+    #[cfg_attr(target_env = "gnu", link(name = "advapi32"))]
     unsafe extern "system" {
         fn RegGetValueW(
             hkey: Hkey,

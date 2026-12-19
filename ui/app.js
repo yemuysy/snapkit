@@ -427,13 +427,10 @@ async function shoot(mode, target = 0, pin = false, quiet = false) {
   pendingCapture = intent;
   try {
     const ok = await task(async () => {
-      // Global captures stay out of the editor and never ask about the
-      // previous canvas. The temporary history owns each successful shot.
+      // A new capture is the next canvas. Like Snipaste, it replaces an
+      // unsaved image without opening a discard dialog. Permanent saving and
+      // the temporary shelf remain explicit choices after the capture.
       if (!quiet && (dirty || resultChanged) && !document.hasFocus()) await invoke('reveal');
-      if (!quiet && !(await discardOK())) {
-        help();
-        return;
-      }
       const data = await invoke('capture', { mode, target, quiet });
       await loadBlob(new Blob([data], { type: 'image/png' }), true);
       return true;

@@ -112,7 +112,9 @@ hotNames.forEach((_, i) => {
     updateKey(i, combo, bound[i]);
   };
 });
-let afterMode = 'stash';
+// A new capture replaces the current canvas without writing a file. The
+// temporary shelf and permanent folder are explicit choices in Settings.
+let afterMode = 'manual';
 try {
   const choice = localStorage.getItem('snap.after');
   if (['manual', 'save', 'stash'].includes(choice)) afterMode = choice;

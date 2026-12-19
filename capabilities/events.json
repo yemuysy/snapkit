@@ -1,0 +1,12 @@
+{
+  "identifier": "events",
+  "description": "Receive editor lifecycle and pin events only.",
+  "windows": [
+    "main",
+    "pin"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

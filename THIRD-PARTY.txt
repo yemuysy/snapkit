@@ -1,0 +1,13 @@
+SnapKit | Notices / 说明
+
+The UI art, synthetic examples and app icon are original. The MIT-licensed
+DocNest OCR adapter is included from https://github.com/yemuysy/docnest.
+The copyright and MIT terms are in LICENSE. The shared source is verified
+against docs/ocr.sha256. Cargo.lock records the exact crate versions.
+Windows OCR, its language data and the WebView2 runtime are supplied by the
+system. Their platform terms apply. They are not bundled in the source.
+
+界面图形、合成示例和应用图标为原创。OCR 适配器来自同作者的 DocNest，
+采用 MIT 许可，声明与条款见 LICENSE。摘要见 docs/ocr.sha256。Rust 依赖版本
+以 Cargo.lock 为准。Windows OCR、语言数据和 WebView2 运行时由系统提供，
+遵循各自条款，源码中不附带这些组件。

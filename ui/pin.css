@@ -1,0 +1,42 @@
+body {
+  background: var(--pane);
+  border: 1px solid var(--line);
+}
+#grip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 8px;
+  min-height: 32px;
+  cursor: move;
+  color: var(--muted);
+  font-size: 12px;
+}
+#grip span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#grip button {
+  height: 27px;
+  width: 27px;
+  min-height: 27px;
+  padding: 5px;
+}
+#grip .tail {
+  gap: 1px;
+  padding-right: 4px;
+}
+#shot {
+  display: block;
+  min-height: 0;
+  object-fit: contain;
+  flex: 1;
+  cursor: move;
+  width: 100%;
+}
+#err {
+  color: var(--error);
+  font-size: 12px;
+  text-align: center;
+}

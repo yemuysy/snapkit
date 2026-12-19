@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SnapKit</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="pin.css" />
+    <script defer src="messages.js"></script>
+    <script defer src="icons.js"></script>
+    <script defer src="pin.js"></script>
+  </head>
+  <body>
+    <div id="grip" data-label="dragPin">
+      <span data-t="pinTitle"></span>
+      <div class="tail">
+        <button class="icon" data-icon="zoomOut" data-label="zoomOut" id="out"></button
+        ><button class="icon" data-icon="zoomIn" data-label="zoomIn" id="in"></button
+        ><button class="icon" data-icon="close" data-label="close" id="close"></button>
+      </div>
+    </div>
+    <img draggable="false" id="shot" data-label="pinTitle" alt="" /><span id="err" role="status"></span>
+  </body>
+</html>

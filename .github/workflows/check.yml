@@ -1,0 +1,70 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup component add rustfmt
+      - run: node --check ui/app.js
+      - run: node --check ui/preferences.js
+      - run: node --check ui/messages.js
+      - run: node --check ui/pin.js
+      - run: node --check ui/icons.js
+      - run: node --check tests/browser.cjs
+      - run: node scripts/ocr.cjs
+      - run: node tests/strings.cjs
+      - run: cargo fmt --all --check
+      - run: cargo test --locked --workspace --release --lib
+      - run: cargo test --locked --release --bin SnapKit
+      - run: cargo build --locked --release --bin SnapKit
+      - shell: pwsh
+        run: |
+          $v = 'v' + (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and ($env:GITHUB_REF_NAME -cne $v -or $v -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$')) { throw 'Version mismatch' }
+          New-Item -Type Directory -Path package/SnapKit, release | Out-Null
+          Copy-Item -Path target/release/SnapKit.exe, README.md, README.zh-CN.md, LICENSE, THIRD-PARTY.txt -Destination package/SnapKit
+          if (Test-Path target/release/WebView2Loader.dll) { Copy-Item target/release/WebView2Loader.dll package/SnapKit }
+          Copy-Item -Recurse docs package/SnapKit
+          $zip = "SnapKit-$v-windows-x64.zip"
+          Compress-Archive -Path package/SnapKit -DestinationPath "release/$zip"
+          $hash = (Get-FileHash "release/$zip").Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: SnapKit-windows-x64
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          gh run download "$GITHUB_RUN_ID" -n SnapKit-windows-x64
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$TAG" --verify-tag --title "SnapKit $TAG" --notes "Windows 截图、标注、置顶贴图、临时截图与本机 OCR。全局热键默认关闭。 · Capture, annotate, pin and extract text locally. Global shortcuts are opt-in. Windows x64." "SnapKit-$TAG-windows-x64.zip" SHA256SUMS.txt

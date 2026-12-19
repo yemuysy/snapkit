@@ -463,7 +463,7 @@ fn main() {
         })
         .on_window_event(|w, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if w.label() == "main" => {
-                if background::enabled(&w.app_handle()) {
+                if background::enabled(w.app_handle()) {
                     let s = w.state::<Session>();
                     if !s.writing.load(Ordering::SeqCst) && !s.busy.load(Ordering::SeqCst) {
                         api.prevent_close();

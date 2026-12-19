@@ -106,7 +106,7 @@ mod registry {
         };
         match code {
             ERROR_SUCCESS => {
-                if bytes % 2 != 0 || bytes as usize > data.len() * 2 {
+                if !bytes.is_multiple_of(2) || bytes as usize > data.len() * 2 {
                     return Err(ERR);
                 }
                 let mut end = bytes as usize / 2;

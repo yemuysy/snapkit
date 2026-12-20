@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const app = fs.readFileSync('ui/app.js', 'utf8');
+const prefs = fs.readFileSync('ui/preferences.js', 'utf8');
+const main = fs.readFileSync('src/main.rs', 'utf8');
+assert.match(prefs, /const defaults = hotNames\.map\(\(_, i\) => 'Ctrl\+' \+ \(1 \+ i\)\)/);
+assert.match(prefs, /raw === null \? \{ key: defaults\[i\], enabled: true \}/);
+assert.match(prefs, /invoke\('shortcut', \{ index: i, key: entry\.key \}\)/);
+assert.match(prefs, /api\.event\.listen\('hot-trigger'/);
+assert.match(prefs, /runCommand\(i, target\)/);
+assert.match(app, /await invoke\('capture', \{ mode, target, quiet \}\)/);
+assert.ok(main.includes("if !quiet") && main.includes("w.show()"));
+assert.ok(main.includes("else if was_visible") && main.includes("w.hide()"));
+assert.match(main, /native::flush\(\)\?/);
+console.log('SnapKit quiet capture defaults and no-reveal contract passed');

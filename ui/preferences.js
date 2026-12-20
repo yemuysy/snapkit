@@ -59,12 +59,25 @@ async function updateKey(i, key, enabled) {
 async function restoreKeys() {
   for (let i = 0; i < 4; i++) {
     try {
-      const entry = JSON.parse(localStorage.getItem('snap.key.' + i) || 'null');
+      const raw = localStorage.getItem('snap.key.' + i);
+      // The four Snipaste-style shortcuts are the product defaults. A first
+      // run therefore binds them immediately, while a saved setting remains
+      // authoritative on later runs. This is separate from tray residency
+      // and login startup.
+      const entry = raw === null ? { key: defaults[i], enabled: true } : JSON.parse(raw);
       if (!entry || typeof entry.key !== 'string' || !validKey(entry.key)) continue;
       currentKeys[i] = entry.key;
       if (entry.enabled === true) {
         await invoke('shortcut', { index: i, key: entry.key });
         bound[i] = true;
+      }
+      if (raw === null) {
+        try {
+          localStorage.setItem('snap.key.' + i, JSON.stringify({ key: entry.key, enabled: true }));
+        } catch {
+          // The runtime binding is still valid. The next start may restore the
+          // same product defaults if local storage is unavailable.
+        }
       }
     } catch {
       failedKeys = true;

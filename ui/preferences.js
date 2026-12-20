@@ -372,6 +372,7 @@ async function resumeShortcuts() {
 api.event.listen('tray-command', ({ payload }) => {
   if (payload === 'region') runCommand(0);
   else if (payload === 'pin') runCommand(1);
+  else if (payload === 'shelf') $('shelf').click();
   else if (payload === 'quit') (typeof requestExit === 'function' ? requestExit() : exit());
   else if (payload === 'settings') $('settings').click();
   else if (payload === 'pause') pauseShortcuts();

@@ -99,6 +99,13 @@ mod windows_impl {
             None::<&str>,
         )?;
         let pin = MenuItem::with_id(app, "pin", text("贴图", "Pin Image"), true, None::<&str>)?;
+        let shelf = MenuItem::with_id(
+            app,
+            "shelf",
+            text("临时截图", "Temporary Captures"),
+            true,
+            None::<&str>,
+        )?;
         let id = if paused { "resume" } else { "pause" };
         let label = if paused {
             text("恢复快捷键", "Resume Shortcuts")
@@ -116,6 +123,7 @@ mod windows_impl {
         menu.append(&open)?;
         menu.append(&region)?;
         menu.append(&pin)?;
+        menu.append(&shelf)?;
         menu.append(&toggle)?;
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         menu.append(&quit)?;
@@ -131,7 +139,9 @@ mod windows_impl {
     fn command<R: Runtime>(app: &AppHandle<R>, id: &str) {
         // Region, pin and shortcut toggles must not flash or steal the user's
         // current foreground window. Only an explicit Open reveals the editor.
-        if id == "open" {
+        if id == "open" || id == "shelf" {
+            // Opening the shelf is an explicit user action, so reveal the
+            // editor before showing its modal dialog.
             show_editor(app);
         }
         let _ = app.emit("tray-command", id.to_owned());

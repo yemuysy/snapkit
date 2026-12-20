@@ -9,3 +9,8 @@ assert.doesNotMatch(app, /if \(!quiet && !\(await discardOK\(\)\)/);
 assert.match(app, /Quick captures stay on the current canvas only/);
 assert.doesNotMatch(app, /if \(quiet && !\(await send\('stash'\)\)\)/);
 console.log('Capture replacement and no-implicit-stash contract OK');
+
+assert.match(fs.readFileSync('src/background.rs', 'utf8'), /Temporary Captures/);
+assert.match(fs.readFileSync('src/background.rs', 'utf8'), /\"shelf\"/);
+assert.match(fs.readFileSync('ui/preferences.js', 'utf8'), /payload === 'shelf'/);
+console.log('Tray shelf entry contract OK');

@@ -177,6 +177,16 @@ fn reveal(w: WebviewWindow) -> Outcome<()> {
         .map_err(|_| "captureFailed")
 }
 #[tauri::command]
+async fn clipboard_image(w: WebviewWindow) -> Outcome<Response> {
+    editor(&w)?;
+    let owner = hwnd(&w)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        native::read_rgba(owner).and_then(encode).map(Response::new)
+    })
+    .await
+    .map_err(|_| "clipboardFailed")?
+}
+#[tauri::command]
 async fn capture(w: WebviewWindow, mode: String, target: isize, quiet: bool) -> Outcome<Response> {
     editor(&w)?;
     let state = w.state::<Session>();
@@ -233,7 +243,15 @@ async fn capture(w: WebviewWindow, mode: String, target: isize, quiet: bool) -> 
             "active" => Err("windowGone"),
             _ => native::select_region(owner),
         }?;
-        encode(frame)
+        // Snipaste-like behavior: every completed capture publishes the same
+        // frame to the Windows image clipboard while retaining the in-memory
+        // canvas and avoiding any automatic disk write. Clipboard failure is
+        // best-effort so a valid screenshot is never lost.
+        let png = snapkit::encode_ref(&frame)?;
+        // Clipboard publication is best effort. A busy clipboard must not make
+        // a valid screenshot disappear from the in-memory canvas.
+        let copied = native::copy_rgba(owner, &frame).is_ok();
+        Ok((png, copied))
     })
     .await;
     if let Some(p) = pin {
@@ -255,7 +273,12 @@ async fn capture(w: WebviewWindow, mode: String, target: isize, quiet: bool) -> 
     } else if was_visible {
         let _ = w.hide();
     }
-    result.map_err(|_| "captureFailed")?.map(Response::new)
+    if matches!(&result, Ok(Ok((_, false)))) {
+        let _ = w.emit("clipboard-status", "clipboardFailed");
+    }
+    result
+        .map_err(|_| "captureFailed")?
+        .map(|(png, _)| Response::new(png))
 }
 fn bytes(req: &Request<'_>) -> Outcome<Vec<u8>> {
     match req.body() {
@@ -507,6 +530,7 @@ fn main() {
             tray_clear,
             targets,
             reveal,
+            clipboard_image,
             capture,
             output,
             pin_ticket,

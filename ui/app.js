@@ -406,19 +406,31 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   openFile(e.dataTransfer.files[0]);
 });
+async function pasteImage(transfer) {
+  const file = transfer?.files?.[0] ||
+    [...(transfer?.items || [])]
+      .find((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      ?.getAsFile?.();
+  await task(async () => {
+    if (!(await discardOK())) {
+      help();
+      return;
+    }
+    if (file) {
+      await loadBlob(file, true);
+      return;
+    }
+    // WebView2 does not expose a CF_DIB written by SnapKit's Ctrl+C as a
+    // DataTransfer file. Read that bounded native format and convert it to
+    // PNG through the same validation path as a dropped image.
+    const data = await invoke('clipboard_image');
+    await loadBlob(new Blob([data], { type: 'image/png' }), true);
+  });
+}
 window.addEventListener('paste', (e) => {
   if (dialogOpen() || e.target.matches('textarea,input')) return;
-  const file = e.clipboardData.files[0];
-  if (file) {
-    e.preventDefault();
-    task(async () => {
-      if (!(await discardOK())) {
-        help();
-        return;
-      }
-      await loadBlob(file, true);
-    });
-  } else status('noPermission');
+  e.preventDefault();
+  pasteImage(e.clipboardData);
 });
 let pendingCapture = null;
 async function shoot(mode, target = 0, pin = false, quiet = false) {
@@ -590,6 +602,9 @@ async function exit() {
     invoke('finish').catch(warn);
 }
 api.event.listen('ask-close', exit);
+api.event.listen('clipboard-status', ({ payload }) => {
+  if (payload === 'clipboardFailed') status('clipboardFailed', true);
+});
 
 window.addEventListener('keydown', (e) => {
   if (e.isComposing || dialogOpen() || e.altKey || e.repeat) return;
@@ -604,6 +619,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.target.matches('textarea,input,select')) return;
+  if (e.ctrlKey && !e.shiftKey && e.code === 'KeyV') {
+    e.preventDefault();
+    pasteImage();
+    return;
+  }
   let action;
   if (e.ctrlKey) {
     if (!e.shiftKey && e.code === 'KeyT' && source) {

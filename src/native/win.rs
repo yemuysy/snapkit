@@ -13,8 +13,10 @@ use windows_sys::Win32::{
         Gdi::*,
     },
     System::{
-        DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-        Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT},
+        DataExchange::{
+            CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+        },
+        Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT},
     },
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
@@ -367,6 +369,93 @@ pub fn copy_rgba(owner: isize, frame: &Frame) -> Result<(), &'static str> {
         std::mem::forget(block);
     }
     Ok(())
+}
+
+/// Read the bounded CF_DIB representation written by SnapKit or another
+/// Windows image editor and normalize it into the same top-left RGBA frame
+/// used by the capture pipeline. This avoids relying on WebView2's optional
+/// clipboard permission for Ctrl+V.
+pub fn read_rgba(owner: isize) -> Result<Frame, &'static str> {
+    let owner = owner as HWND;
+    if process(owner) != Some(std::process::id()) {
+        return Err(CLIP);
+    }
+    unsafe {
+        if process(owner) != Some(std::process::id()) || OpenClipboard(owner) == 0 {
+            return Err(CLIP);
+        }
+        let _clipboard = Clipboard;
+        let handle = GetClipboardData(CF_DIB);
+        if handle.is_null() {
+            return Err(CLIP);
+        }
+        let total = GlobalSize(handle);
+        if total < 40 {
+            return Err(CLIP);
+        }
+        let locked = GlobalLock(handle);
+        if locked.is_null() {
+            return Err(CLIP);
+        }
+        let bytes = std::slice::from_raw_parts(locked.cast::<u8>(), total);
+        let result = (|| {
+            let header = u32::from_le_bytes(bytes[0..4].try_into().ok()?) as usize;
+            if !(40..=total).contains(&header) {
+                return None;
+            }
+            let width = i32::from_le_bytes(bytes[4..8].try_into().ok()?);
+            let signed_height = i32::from_le_bytes(bytes[8..12].try_into().ok()?);
+            let planes = u16::from_le_bytes(bytes[12..14].try_into().ok()?);
+            let bits = u16::from_le_bytes(bytes[14..16].try_into().ok()?);
+            let compression = u32::from_le_bytes(bytes[16..20].try_into().ok()?);
+            if width <= 0
+                || signed_height == 0
+                || planes != 1
+                || !matches!(bits, 24 | 32)
+                || compression != 0
+            {
+                return None;
+            }
+            let height = signed_height.checked_abs()? as u32;
+            let width = width as u32;
+            let pixels = length(width, height).ok()?;
+            let row_bytes = (u64::from(width) * u64::from(bits)).div_ceil(32) * 4;
+            let needed = u64::try_from(header).ok()? + row_bytes.checked_mul(u64::from(height))?;
+            if needed > u64::try_from(total).ok()? {
+                return None;
+            }
+            let mut rgba = vec![0u8; pixels];
+            for y in 0..height as usize {
+                let source_y = if signed_height > 0 {
+                    height as usize - 1 - y
+                } else {
+                    y
+                };
+                let row = header + row_bytes as usize * source_y;
+                let dest = y * width as usize * 4;
+                for x in 0..width as usize {
+                    let source = row + x * (usize::from(bits) / 8);
+                    let out = dest + x * 4;
+                    rgba[out] = bytes[source + 2];
+                    rgba[out + 1] = bytes[source + 1];
+                    rgba[out + 2] = bytes[source];
+                    rgba[out + 3] = if bits == 32 && bytes[source + 3] != 0 {
+                        bytes[source + 3]
+                    } else {
+                        255
+                    };
+                }
+            }
+            Some(Frame {
+                width,
+                height,
+                rgba,
+            })
+        })()
+        .ok_or(CLIP);
+        GlobalUnlock(handle);
+        result
+    }
 }
 
 #[cfg(test)]

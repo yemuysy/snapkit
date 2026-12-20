@@ -1,9 +1,11 @@
-//! One-shot, physical-pixel capture. No hooks, background tasks, files, or clipboard reads.
+//! One-shot, physical-pixel capture and bounded clipboard image exchange.
 #[cfg(windows)]
 #[path = "native/win.rs"]
 mod win;
 #[cfg(windows)]
-pub use win::{capture_desktop, capture_window, copy_rgba, flush, select_region, windows};
+pub use win::{
+    capture_desktop, capture_window, copy_rgba, flush, read_rgba, select_region, windows,
+};
 
 #[derive(Debug)]
 pub struct Frame {
@@ -122,6 +124,10 @@ pub fn windows() -> Result<Vec<(isize, String)>, &'static str> {
 }
 #[cfg(not(windows))]
 pub fn copy_rgba(_owner: isize, _frame: &Frame) -> Result<(), &'static str> {
+    Err("clipboardFailed")
+}
+#[cfg(not(windows))]
+pub fn read_rgba(_owner: isize) -> Result<Frame, &'static str> {
     Err("clipboardFailed")
 }
 #[cfg(not(windows))]

@@ -18,6 +18,12 @@ fn checked_size(width: u32, height: u32) -> Outcome<usize> {
     Ok(n as usize * 4)
 }
 pub fn encode(frame: Frame) -> Outcome<Vec<u8>> {
+    encode_ref(&frame)
+}
+
+/// Encode a frame without taking ownership, so capture callers can publish the
+/// same physical pixels to CF_DIB without cloning a potentially huge buffer.
+pub fn encode_ref(frame: &Frame) -> Outcome<Vec<u8>> {
     if checked_size(frame.width, frame.height)? != frame.rgba.len() {
         return Err("badImage");
     }

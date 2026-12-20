@@ -22,7 +22,7 @@ Verify the downloaded archive, extract the entire SnapKit folder and run `SnapKi
 | Ctrl+E / Ctrl+C | Extract text or copy the image. In a text field Ctrl+C copies selected text |
 | Ctrl+T / Ctrl+S / Ctrl+Shift+S | Keep a temporary copy, save or save as |
 
-The four number shortcuts work in the editor. To use one from another app, check its box in Settings. Select a combination to change it. Choose another if already taken. Browsers may use these keys for tabs. Global shortcuts start disabled. SnapKit remembers your choices and releases shortcuts on exit. Closing the editor closes the pin, clears temporary copies and quits. No login item, clipboard monitoring or uploads.
+The four number shortcuts are enabled by default, including from other apps when SnapKit is running. Open Settings to turn any off or choose another combination. SnapKit remembers your choices and releases shortcuts on exit. Closing the editor closes the pin, clears temporary copies and quits. No login item, clipboard monitoring or uploads.
 
 ![Capture options](docs/screenshots/en/overview.png)
 
